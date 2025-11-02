@@ -4,7 +4,11 @@
 # Data directories
 n8n_data/
 models/
-workflows/
+
+# Workflows (except examples)
+workflows/*
+!workflows/*.json
+!workflows/.gitkeep
 
 # Logs
 *.log
