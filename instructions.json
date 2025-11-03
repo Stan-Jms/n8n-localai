@@ -1,0 +1,152 @@
+{
+  "name": "Reddit → Storyboard → (Ollama) → TTS",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "Start",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-700, -240]
+    },
+    {
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "string": [
+            { "name": "subreddit", "value": "nosleep" },
+            { "name": "baseUrl", "value": "http://host.docker.internal:11434/v1/chat/completions" },
+            { "name": "model", "value": "llama3.1:8b" }
+          ],
+          "number": [
+            { "name": "minWords", "value": 150 },
+            { "name": "maxWords", "value": 1200 }
+          ]
+        }
+      },
+      "id": "Params",
+      "name": "Paramètres",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [-480, -240]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "GET",
+        "url": "={{`https://oauth.reddit.com/r/${$json.subreddit}/top?t=day&limit=25`}}",
+        "jsonParameters": true,
+        "options": {
+          "response": { "response": "json" },
+          "headerParameters": [
+            { "name": "User-Agent", "value": "n8n-creepy/1.0" }
+          ]
+        }
+      },
+      "id": "RedditTop",
+      "name": "HTTP → Reddit Top/day",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "credentials": { "oAuth2Api": { "id": "REDDIT_OAUTH_CRED_ID", "name": "Reddit OAuth2" } },
+      "position": [-240, -240]
+    },
+    {
+      "parameters": {
+        "functionCode": "const data = items[0].json;\nconst posts = (data.data?.children || []).map(x => x.data);\nfunction clean(t){return (t||\"\").replace(/\\r/g,' ').trim();}\nconst MIN = $json.minWords || 150;\nconst MAX = $json.maxWords || 1200;\nconst candidates = [];\nfor (const p of posts) {\n  if (p.stickied || p.over_18 || p.spoiler) continue;\n  if (p.is_video || p.is_gallery) continue;\n  const text = clean(p.selftext);\n  if (!text || text.includes('http')) continue;\n  const words = text.split(/\\s+/).length;\n  if (words < MIN || words > MAX) continue;\n  candidates.push({ json: {\n    title: p.title,\n    author: `u/${p.author}`,\n    permalink: `https://reddit.com${p.permalink}`,\n    words,\n    text\n  }});\n}\nif (!candidates.length) throw new Error('Aucun post admissible.');\n// On prend le plus proche de MAX pour avoir de la matière\ncandidates.sort((a,b)=> Math.abs(MAX-a.json.words) - Math.abs(MAX-b.json.words));\nreturn [candidates[0]];"
+      },
+      "id": "FilterPick",
+      "name": "Code → Filtrer & Choisir 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, -240]
+    },
+    {
+      "parameters": {
+        "functionCode": "const MAX_SCENES=7, MAX_CHARS=160;\nfunction splitScenes(text){\n  const sentences = text.split(/(?<=[.!?])\\s+/).filter(Boolean);\n  const out=[]; let buf='';\n  for(const s of sentences){\n    if((buf+' '+s).trim().length<=MAX_CHARS){ buf = (buf?buf+' ':'')+s; }\n    else{ if(buf) out.push(buf); buf=s; }\n    if(out.length>=MAX_SCENES) break;\n  }\n  if(buf && out.length<MAX_SCENES) out.push(buf);\n  return out.slice(0,MAX_SCENES);\n}\nconst it = items[0].json;\nconst scenesText = splitScenes(it.text);\nconst scenes = scenesText.map(t => ({\n  \"durée_sec\": 8,\n  \"voiceover\": t,\n  \"visuel\": \"Ambiance sombre, urbain nocturne, vertical 9:16, léger grain film\",\n  \"mots_clés\": [\"night\",\"urban\",\"mystery\"]\n}));\nreturn [{ json: { titre: it.title, credit: `${it.author} — ${it.permalink}`, scenes } }];"
+      },
+      "id": "ToStoryboard",
+      "name": "Code → Storyboard (7 scènes)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, -240]
+    },
+    {
+      "parameters": {
+        "functionCode": "const sb = items[0].json;\nconst narration = sb.scenes.map(s=>s.voiceover).join(' ');\nreturn [{ json: { titre: sb.titre, credit: sb.credit, narration } }];"
+      },
+      "id": "JoinNarration",
+      "name": "Code → Narration (concat)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, -240]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "={{$json[\"baseUrl\"]}}",
+        "jsonParameters": true,
+        "options": {
+          "response": { "response": "json" },
+          "headerParameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "specifyBody": "json",
+        "bodyParametersJson": "={\n  \"model\": $json[\"model\"] || \"llama3.1:8b\",\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"Tu réécris pour une voix off courte (60–90s), style creepypasta, à la 1ère personne, clair, sans digressions.\"},\n    {\"role\": \"user\", \"content\": $json[\"narration\"]}\n  ],\n  \"stream\": false\n}"
+      },
+      "id": "Ollama",
+      "name": "HTTP → Ollama (optionnel)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [720, -240]
+    },
+    {
+      "parameters": {
+        "functionCode": "const r = items[0].json;\nconst content = r.choices?.[0]?.message?.content || r.narration || '';\nif(!content) throw new Error('Pas de texte pour TTS.');\nreturn [{ json: { tts_input: content } }];"
+      },
+      "id": "PickTextForTTS",
+      "name": "Code → Texte pour TTS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, -240]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "requestMethod": "POST",
+        "url": "https://api.openai.com/v1/audio/speech",
+        "responseFormat": "file",
+        "jsonParameters": true,
+        "options": {
+          "response": { "response": "file", "binaryPropertyName": "audio" }
+        },
+        "specifyBody": "json",
+        "bodyParametersJson": "={\"model\":\"gpt-4o-mini-tts\",\"voice\":\"alloy\",\"input\": $json[\"tts_input\"] }"
+      },
+      "id": "OpenAITTS",
+      "name": "TTS → MP3 (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "credentials": { "httpHeaderAuth": { "id": "OPENAI_BEARER_CRED_ID", "name": "OpenAI Bearer" } },
+      "position": [1200, -240]
+    },
+    {
+      "parameters": { "fileName": "/data/voice.mp3", "dataPropertyName": "audio" },
+      "id": "WriteVoice",
+      "name": "Write File → voice.mp3",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [1440, -240]
+    }
+  ],
+  "connections": {
+    "Start": { "main": [[{ "node": "Paramètres", "type": "main", "index": 0 }]] },
+    "Paramètres": { "main": [[{ "node": "HTTP → Reddit Top/day", "type": "main", "index": 0 }]] },
+    "HTTP → Reddit Top/day": { "main": [[{ "node": "Code → Filtrer & Choisir 1", "type": "main", "index": 0 }]] },
+    "Code → Filtrer & Choisir 1": { "main": [[{ "node": "Code → Storyboard (7 scènes)", "type": "main", "index": 0 }]] },
+    "Code → Storyboard (7 scènes)": { "main": [[{ "node": "Code → Narration (concat)", "type": "main", "index": 0 }]] },
+    "Code → Narration (concat)": { "main": [[{ "node": "HTTP → Ollama (optionnel)", "type": "main", "index": 0 }]] },
+    "HTTP → Ollama (optionnel)": { "main": [[{ "node": "Code → Texte pour TTS", "type": "main", "index": 0 }]] },
+    "Code → Texte pour TTS": { "main": [[{ "node": "TTS → MP3 (OpenAI)", "type": "main", "index": 0 }]] },
+    "TTS → MP3 (OpenAI)": { "main": [[{ "node": "Write File → voice.mp3", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

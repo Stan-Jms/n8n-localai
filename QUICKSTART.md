@@ -1,241 +1,135 @@
-# Quick Start Guide
+# 🚀 Quick Start - Reddit TTS Video Automation
 
-Get your n8n-LocalAI environment up and running in 5 minutes!
+Get your first automated video in 5 minutes!
 
-## Prerequisites
-
-- Docker Desktop installed and running
-- At least 8GB RAM available
-- 10GB+ free disk space
-
-## Installation Steps
-
-### 1. Navigate to Project Directory
+## ⚡ Fast Track
 
 ```bash
-cd C:\Users\jamai\n8n-localai
-```
+# 1. Configure
+cp env.example .env
+# Edit .env and add OPENAI_API_KEY
 
-### 2. Set Up Environment Variables
-
-```powershell
-# Copy the template
-copy .env.template .env
-
-# Edit .env with your preferred editor
-notepad .env
-```
-
-**IMPORTANT**: Change at minimum:
-- `N8N_USER` - your desired username
-- `N8N_PASSWORD` - a strong password
-
-### 3. Create Required Directories
-
-```powershell
-mkdir n8n_data
-mkdir models
-mkdir workflows
-mkdir localai_config
-```
-
-### 4. Start the Services
-
-```bash
+# 2. Start
 docker compose up -d
+
+# 3. Access
+# Open http://localhost:5678
+
+# 4. Import workflow
+# Upload workflows/reddit-tts-video-upload.json
+
+# 5. Configure OpenAI credentials in n8n
+
+# 6. Execute workflow (manual test)
+
+# 7. Check output/
+ls output/
 ```
 
-This will:
-- Download the n8n and LocalAI images (first run only)
-- Create a bridge network for service communication
-- Start both services in detached mode
+## 📋 What You Need
 
-### 5. Check Service Status
+- **Docker** installed
+- **OpenAI API key** (get at platform.openai.com)
+- 5-10 minutes
+- Optional: YouTube/Twitter for uploads
 
-```bash
-docker compose ps
-```
+## 🎬 What Happens
 
-You should see both `n8n` and `localai` containers running.
+1. **Reddit** → Fetches top posts from r/AITA, relationships, etc.
+2. **LLM** → Rewrites content for TikTok/Shorts style  
+3. **TTS** → Generates voice narration
+4. **FFmpeg** → Renders video with music + subtitles
+5. **Upload** → Posts to YouTube Shorts + X (optional)
 
-### 6. Access the Services
+**Result**: Vertical video (1080×1920) ready to publish!
 
-Open your browser:
+## 💰 Cost
 
-- **n8n**: http://localhost:5678
-  - Log in with credentials from `.env`
-  
-- **LocalAI**: http://localhost:8080
-  - API documentation available
+- **Per video**: <€0.02
+- **Monthly** (1/day): ~€0.60
+- Uses GPT-4o-mini + TTS-1 (budget-friendly)
 
-## First Steps
+## 🎯 First Video
 
-### Configure n8n
-
-1. Log into n8n at http://localhost:5678
-2. Complete the initial setup wizard
-3. Create your first workflow
-
-### Download an AI Model
-
-```bash
-# SSH into LocalAI container
-docker compose exec localai bash
-
-# Download a model (example: mistral-7b-instruct)
-curl http://localhost:8080/models/apply -X POST -H "Content-Type: application/json" -d '{"id": "mistral-7b-instruct"}'
-
-# Exit container
-exit
-```
-
-### Test LocalAI
-
-```bash
-curl http://localhost:8080/v1/models
-```
-
-You should see a list of available models.
-
-### Create Your First n8n + LocalAI Workflow
-
-1. In n8n, create a new workflow
-2. Add a "Webhook" node (or any trigger)
-3. Add an "HTTP Request" node
-4. Configure it:
-   - Method: POST
-   - URL: http://localai:8080/v1/chat/completions
-   - Authentication: None
-   - Body: JSON
-   - JSON body:
-     ```json
-     {
-       "model": "mistral-7b-instruct",
-       "messages": [
-         {
-           "role": "user",
-           "content": "{{ $json.message }}"
-         }
-       ]
-     }
-     ```
-5. Add another node to process the response
-6. Save and activate the workflow
-
-## Verification
-
-### Check Logs
-
-```bash
-# n8n logs
-docker compose logs n8n
-
-# LocalAI logs
-docker compose logs localai
-
-# Follow logs in real-time
-docker compose logs -f
-```
-
-### Test API Endpoints
-
-**LocalAI Health Check:**
-```bash
-curl http://localhost:8080/healthz
-```
-
-**LocalAI Chat Completion:**
-```bash
-curl -X POST http://localhost:8080/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "mistral-7b-instruct",
-    "messages": [
-      {"role": "user", "content": "Hello, how are you?"}
-    ]
-  }'
-```
-
-## Stopping the Services
-
-```bash
-# Stop services
-docker compose down
-
-# Stop and remove volumes (CAUTION: deletes data!)
-docker compose down -v
-```
-
-## Common Issues
-
-### Port Already in Use
-
-If ports 5678, 8080, or 8081 are occupied:
-
-1. Edit `docker-compose.yml`
-2. Change the port mappings:
-   ```yaml
-   ports:
-     - "5679:5678"  # Changed from 5678:5678
-   ```
-3. Restart: `docker compose down && docker compose up -d`
-
-### Out of Memory
-
-1. Use a smaller model (7B instead of 13B+)
-2. Reduce `LOCALAI_CONTEXT_SIZE` in `.env`
-3. Increase Docker Desktop memory limit
-
-### Model Download Fails
-
-1. Check internet connection
-2. Ensure sufficient disk space
-3. Try downloading directly:
+1. **Start services**
    ```bash
-   docker compose exec localai bash
-   curl https://example.com/model.gguf -o /models/model.gguf
+   docker compose up -d
    ```
 
-### n8n Can't Connect to LocalAI
+2. **Open n8n**
+   - http://localhost:5678
+   - Import workflow
+   - Configure OpenAI credentials
 
-Make sure both services are on the same Docker network:
-```bash
-docker network inspect n8n-localai-network
-```
+3. **Manual test**
+   - Click "Execute Workflow"
+   - Wait ~60 seconds
+   - Check `output/out_1080x1920.mp4`
 
-Both `n8n` and `localai` should be listed.
+4. **Enable automation**
+   - Activate workflow
+   - Set schedule (daily 9 AM)
 
-## Next Steps
+## 🔧 Configuration
 
-- Read the full [README.md](README.md)
-- Explore n8n community workflows
-- Check out [LocalAI documentation](https://localai.io)
-- Join the [n8n community forum](https://community.n8n.io)
-
-## Getting Help
-
-- n8n: [Community Forum](https://community.n8n.io)
-- LocalAI: [GitHub Issues](https://github.com/mudler/LocalAI/issues)
-- Docker: [Docker Desktop Documentation](https://docs.docker.com/desktop/)
-
-## Useful Commands
+Edit `.env`:
 
 ```bash
-# Restart services
-docker compose restart
+# Required
+OPENAI_API_KEY=sk-...
 
-# Rebuild after changes
-docker compose up -d --build
+# Reddit (customize subreddits)
+REDDIT_SUBREDDITS=AITA,relationships,TrueOffMyChest
+REDDIT_MIN_SCORE=500
 
-# View resource usage
-docker stats
-
-# Clean up unused images
-docker image prune -a
-
-# View disk usage
-docker system df
+# Render settings
+RENDER_TARGET_SECONDS=60
 ```
 
-Enjoy automating with n8n and LocalAI! 🚀
+## 🆘 Troubleshooting
 
+**Workers won't start?**
+```bash
+docker compose logs
+```
+
+**No output video?**
+- Check Reddit API isn't blocked
+- Verify assets exist (music, bg)
+- Review n8n execution logs
+
+**FFmpeg errors?**
+```bash
+docker compose exec worker ffmpeg -version
+```
+
+## 📚 More Info
+
+- **Full Docs**: README.md
+- **Setup Guide**: SETUP.md
+- **Architecture**: CURSOR_TASK.md
+- **Makefile**: Quick commands available
+
+## ✅ Success Criteria
+
+Your system is working when:
+- ✅ n8n accessible at localhost:5678
+- ✅ Worker responds to /health
+- ✅ Workflow executes without errors
+- ✅ MP4 file created in output/
+- ✅ Video plays and has subtitles
+
+## 🎉 Next Steps
+
+1. Add your music/background assets
+2. Customize subreddits
+3. Adjust LLM prompts
+4. Configure upload destinations
+5. Set up monitoring
+6. Go live!
+
+---
+
+**Questions?** Check README.md or project docs.
+
+**Ready to automate?** Run `make up` and get started!

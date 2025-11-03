@@ -1,0 +1,475 @@
+{
+  "name": "Reddit TTS Video Upload",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        },
+        "triggerAtStartup": false
+      },
+      "id": "schedule-trigger",
+      "name": "Daily Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.reddit.com/r/{{ $env.REDDIT_SUBREDDITS.split(',')[0] }}/top.json?limit=30&t=day",
+        "authentication": "none",
+        "options": {
+          "headers": {
+            "User-Agent": "{{ $env.REDDIT_USER_AGENT }}"
+          }
+        }
+      },
+      "id": "fetch-reddit",
+      "name": "Fetch Reddit Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter posts by score, length, and NSFW\nconst items = $input.all();\nconst minScore = parseInt($env.REDDIT_MIN_SCORE || '500');\nconst minLen = parseInt($env.REDDIT_TEXT_MIN_LEN || '600');\nconst maxLen = parseInt($env.REDDIT_TEXT_MAX_LEN || '2500');\n\nconst filtered = items\n  .map(item => item.json.data)\n  .flat()\n  .filter(post => {\n    if (!post) return false;\n    return (\n      post.score >= minScore &&\n      post.selftext &&\n      post.selftext.length >= minLen &&\n      post.selftext.length <= maxLen &&\n      !post.over_18\n    );\n  })\n  .sort((a, b) => b.score / (b.num_comments + 1) - a.score / (a.num_comments + 1));\n\nreturn filtered[0] ? { json: filtered[0] } : null;"
+      },
+      "id": "filter-posts",
+      "name": "Filter & Pick Best",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "modelId": "={{ $env.OPENAI_LLM_MODEL }}",
+        "options": {
+          "systemMessage": "Tu es script doctor pour TikTok/Shorts. Narration à la 1re personne, style oral, punchy. Contraintes : 3–5 blocs, 1–2 phrases par bloc, pas de dox, pas de noms réels. Conclure par une question engageante.",
+          "temperature": 0.7,
+          "maxTokens": 600
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Réécris le texte suivant en respectant les contraintes. Ne pas dépasser 1100 caractères au total.\n---\n{{ $json.selftext }}"
+            }
+          ]
+        }
+      },
+      "id": "llm-rewrite",
+      "name": "LLM Rewrite",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [900, 300],
+      "credentials": {
+        "openAiApi": "openai-credentials"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Split LLM response into blocks\nconst response = $json.message;\nconst blocks = response\n  .split('\\n')\n  .map(line => line.trim())\n  .filter(line => line.length > 0)\n  .slice(0, 5);\n\nreturn { json: { blocks, original_text: response } };"
+      },
+      "id": "split-blocks",
+      "name": "Split Blocks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/audio/speech",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $env.OPENAI_TTS_MODEL }}"
+            },
+            {
+              "name": "voice",
+              "value": "={{ $env.OPENAI_TTS_VOICE }}"
+            },
+            {
+              "name": "input",
+              "value": "={{ $json.blocks.join(' ') }}"
+            },
+            {
+              "name": "speed",
+              "value": "1.0"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "tts-generate",
+      "name": "TTS Generate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 300],
+      "credentials": {
+        "httpHeaderAuth": "openai-tts-credentials"
+      }
+    },
+    {
+      "parameters": {
+        "fileName": "voice.mp3",
+        "binaryData": true,
+        "filePath": "/data/output"
+      },
+      "id": "save-voice",
+      "name": "Save Voice",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://worker:8080/probe",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"audio_path\": \"/data/output/voice.mp3\"\n}",
+        "options": {}
+      },
+      "id": "probe-audio",
+      "name": "Probe Audio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://worker:8080/srt",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"blocks\": {{ JSON.stringify($node[\"Split Blocks\"].json.blocks) }},\n  \"duration_sec\": {{ $json.duration }},\n  \"min_segment_sec\": 1.5\n}",
+        "options": {}
+      },
+      "id": "generate-srt",
+      "name": "Generate SRT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "fileName": "subs.srt",
+        "text": "={{ $json.srt }}",
+        "filePath": "/data/output"
+      },
+      "id": "save-srt",
+      "name": "Save SRT",
+      "type": "n8n-nodes-base.writeFile",
+      "typeVersion": 1,
+      "position": [2220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://worker:8080/render",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"voice_path\": \"/data/output/voice.mp3\",\n  \"music_path\": \"/data/assets/music/track1.mp3\",\n  \"bg_path\": \"/data/assets/bg/loop1.mp4\",\n  \"srt_path\": \"/data/output/subs.srt\",\n  \"out_path\": \"/data/output/out_1080x1920.mp4\",\n  \"target_sec\": {{ $env.RENDER_TARGET_SECONDS || '60' }},\n  \"width\": {{ $env.RENDER_WIDTH || '1080' }},\n  \"height\": {{ $env.RENDER_HEIGHT || '1920' }},\n  \"fps\": {{ $env.RENDER_FPS || '30' }},\n  \"v_bitrate\": \"{{ $env.RENDER_VIDEO_BITRATE || '6M' }}\",\n  \"a_bitrate\": \"{{ $env.RENDER_AUDIO_BITRATE || '192k' }}\"\n}",
+        "options": {}
+      },
+      "id": "render-video",
+      "name": "Render Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2440, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.ok }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-render",
+      "name": "Check Render OK",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2660, 300]
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "binaryData": true,
+        "options": {
+          "categoryId": "22",
+          "tags": "reddit,story,#shorts",
+          "isShortVideo": true,
+          "privacy": "public"
+        },
+        "title": "={{ $json.title }}",
+        "description": "={{ $json.selftext.substring(0, 400) }}"
+      },
+      "id": "upload-youtube",
+      "name": "Upload YouTube",
+      "type": "n8n-nodes-base.youtube",
+      "typeVersion": 2.1,
+      "position": [2880, 200],
+      "credentials": {
+        "youTubeOAuth2Api": "youtube-credentials"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "binaryData": true,
+        "options": {}
+      },
+      "id": "upload-twitter",
+      "name": "Upload Twitter",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2.1,
+      "position": [2880, 400],
+      "credentials": {
+        "twitterOAuth1Api": "twitter-credentials"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "anyOrAll": "all"
+          },
+          "conditions": [
+            {
+              "id": "upload-failed",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notExists"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-upload-failed",
+      "name": "If Upload Failed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3100, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Log execution details\nconst log = {\n  timestamp: new Date().toISOString(),\n  post_id: $json.id,\n  post_title: $json.title,\n  render_ok: $json.ok,\n  output_path: $json.out,\n  error: $json.error\n};\n\nconsole.log(JSON.stringify(log));\nreturn items;"
+      },
+      "id": "log-result",
+      "name": "Log Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3320, 300]
+    }
+  ],
+  "connections": {
+    "Daily Schedule": {
+      "main": [
+        [
+          {
+            "node": "Fetch Reddit Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Reddit Posts": {
+      "main": [
+        [
+          {
+            "node": "Filter & Pick Best",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Pick Best": {
+      "main": [
+        [
+          {
+            "node": "LLM Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Rewrite": {
+      "main": [
+        [
+          {
+            "node": "Split Blocks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Blocks": {
+      "main": [
+        [
+          {
+            "node": "TTS Generate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TTS Generate": {
+      "main": [
+        [
+          {
+            "node": "Save Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Voice": {
+      "main": [
+        [
+          {
+            "node": "Probe Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probe Audio": {
+      "main": [
+        [
+          {
+            "node": "Generate SRT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate SRT": {
+      "main": [
+        [
+          {
+            "node": "Save SRT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save SRT": {
+      "main": [
+        [
+          {
+            "node": "Render Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Video": {
+      "main": [
+        [
+          {
+            "node": "Check Render OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Render OK": {
+      "main": [
+        [
+          {
+            "node": "Upload YouTube",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Upload Twitter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload YouTube": {
+      "main": [
+        [
+          {
+            "node": "If Upload Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Twitter": {
+      "main": [
+        [
+          {
+            "node": "If Upload Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Upload Failed": {
+      "main": [
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": ["reddit", "tts", "video", "automation"],
+  "triggerCount": 0,
+  "updatedAt": "2025-11-03T04:00:00.000Z",
+  "versionId": "1"
+}
+

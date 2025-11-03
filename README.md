@@ -1,181 +1,293 @@
-# n8n-LocalAI Project
+# Reddit TTS Video Automation
 
-A workflow automation project combining n8n (workflow automation) with LocalAI (self-hosted LLM/ML inference).
+Automate the creation and publication of vertical videos (1080×1920) from Reddit stories using n8n, OpenAI APIs, and FFmpeg.
 
-## Overview
+## 🎯 Overview
 
-This project provides a self-hosted solution for:
-- **n8n**: Workflow automation platform for connecting different services and APIs
-- **LocalAI**: Local inference server for AI models (LLMs, embeddings, etc.)
+This project automatically:
+1. Fetches top Reddit posts from specified subreddits
+2. Rewrites content using OpenAI LLM for TikTok/Shorts style
+3. Generates voice narration with OpenAI TTS
+4. Renders professional videos with FFmpeg (background + music + subtitles)
+5. Uploads to YouTube Shorts and X (Twitter)
 
-## Features
+**Budget-friendly**: Uses GPT-4o-mini and TTS-1 for minimal API costs (<€0.02 per 60s video)
 
-- Self-hosted workflow automation
-- Local AI model inference (no external API calls)
-- Privacy-focused setup (data stays on your machine)
-- Easy deployment with Docker Compose
-- Customizable AI models
+## 🚀 Quick Start
 
-## Prerequisites
+### Prerequisites
 
-- Docker
-- Docker Compose
-- 8GB+ RAM (for AI models)
-- NVIDIA GPU (optional, for faster inference)
+- Docker & Docker Compose
+- OpenAI API key
+- YouTube & Twitter API credentials (optional for testing)
+- 4GB+ RAM
 
-## Quick Start
+### Installation
 
-1. Clone this repository:
+1. **Clone and setup:**
    ```bash
-   git clone <your-repo-url>
-   cd n8n-localai
+   git clone <repo-url>
+   cd reddit-tts-video
+   cp env.example .env
    ```
 
-2. Copy the environment template:
+2. **Configure .env:**
    ```bash
-   copy .env.template .env
+   # Required
+   OPENAI_API_KEY=sk-...
+   
+   # Optional (leave empty for testing)
+   YOUTUBE_OAUTH_CLIENT_ID=...
+   TWITTER_API_KEY=...
    ```
 
-3. Edit `.env` and configure your settings
+3. **Add demo assets:**
+   ```bash
+   # Copy sample files (see assets/demo/)
+   cp assets/demo/*.mp3 assets/music/
+   cp assets/demo/*.mp4 assets/bg/
+   ```
 
-4. Start the services:
+4. **Start services:**
    ```bash
    docker compose up -d
    ```
 
-5. Access the services:
-   - n8n: http://localhost:5678
-   - LocalAI API: http://localhost:8080
-   - LocalAI UI: http://localhost:8081
+5. **Access n8n UI:**
+   - Open http://localhost:5678
+   - Import `workflows/reddit-tts-video-upload.json`
+   - Configure credentials in n8n
 
-## Configuration
+6. **Test run:**
+   - In n8n, click "Execute Workflow"
+   - Check `/output` directory for generated video
 
-### n8n Configuration
-
-- Default credentials: user@example.com / password (change immediately!)
-- Data is stored in `./n8n_data`
-
-### LocalAI Configuration
-
-- Default model: mistral-7b-instruct
-- Models are stored in `./models`
-- API follows OpenAI-compatible format
-
-## Usage Examples
-
-### Basic Workflow
-
-Create an n8n workflow that:
-1. Receives a trigger (webhook, schedule, etc.)
-2. Calls LocalAI API for text generation
-3. Processes the response
-4. Sends to your desired destination
-
-### Example n8n HTTP Request Node
-
-```json
-{
-  "method": "POST",
-  "url": "http://localai:8080/v1/chat/completions",
-  "headers": {
-    "Content-Type": "application/json"
-  },
-  "body": {
-    "model": "mistral-7b-instruct",
-    "messages": [
-      {
-        "role": "user",
-        "content": "Hello, how are you?"
-      }
-    ]
-  }
-}
-```
-
-## Directory Structure
+## 📁 Project Structure
 
 ```
-n8n-localai/
-├── .env.template          # Environment variables template
-├── .gitignore             # Git ignore rules
-├── docker-compose.yml     # Docker Compose configuration
-├── models/                # Local AI models directory
-├── n8n_data/              # n8n persistent data
-├── README.md              # This file
-└── workflows/             # Exported n8n workflows
+reddit-tts-video/
+├── apps/
+│   └── worker/              # FastAPI + FFmpeg service
+│       ├── app/
+│       │   ├── main.py      # FastAPI endpoints
+│       │   ├── srt.py       # SRT generation
+│       │   ├── ffmpeg.py    # FFmpeg wrappers
+│       │   └── models.py    # Pydantic schemas
+│       ├── tests/
+│       │   └── test_render_smoke.py
+│       └── Dockerfile
+├── workflows/
+│   └── reddit-tts-video-upload.json
+├── assets/
+│   ├── music/               # Background music (MP3)
+│   ├── bg/                  # Background videos (MP4) or images (JPG)
+│   └── demo/                # Sample files for testing
+├── prompts/
+│   └── rewrite.yaml         # LLM prompt template
+├── output/                  # Generated videos (created at runtime)
+├── docker-compose.yml
+├── env.example
+├── Makefile
+└── README.md
 ```
 
-## Model Management
+## 🔧 Configuration
 
-### Downloading Models
+### Environment Variables
 
-Models are automatically downloaded on first use. To pre-download:
+Key settings in `.env`:
 
 ```bash
-docker compose exec localai curl http://localhost:8080/models/apply -X POST -H "Content-Type: application/json" -d '{"id": "mistral-7b-instruct"}'
+# LLM & TTS
+OPENAI_LLM_MODEL=gpt-4o-mini      # Rewrite text
+OPENAI_TTS_MODEL=tts-1            # Generate voice
+OPENAI_TTS_VOICE=alloy            # Voice: alloy, echo, fable, etc.
+
+# Reddit
+REDDIT_SUBREDDITS=AITA,relationships,TrueOffMyChest
+REDDIT_MIN_SCORE=500
+REDDIT_TEXT_MIN_LEN=600
+REDDIT_TEXT_MAX_LEN=2500
+
+# Render
+RENDER_TARGET_SECONDS=60          # Video duration
+RENDER_WIDTH=1080
+RENDER_HEIGHT=1920
+RENDER_FPS=30
+RENDER_VIDEO_BITRATE=6M
+RENDER_AUDIO_BITRATE=192k
 ```
 
-### Supported Models
+### Worker Endpoints
 
-- Mistral 7B Instruct
-- Llama 2/3
-- Orca
-- And more via LocalAI's model library
+The FastAPI worker exposes:
 
-See [LocalAI Model Library](https://github.com/go-skynet/model-gallery) for all available models.
+- `POST /srt` - Generate SRT subtitles from text blocks
+- `POST /render` - Render video with FFmpeg
+- `POST /probe` - Get audio duration/metadata
+- `GET /health` - Health check
 
-## Troubleshooting
+### Assets Requirements
+
+**Background:**
+- MP4 video loops (recommended) or JPG images
+- Recommended: 1080×1920 or larger
+
+**Music:**
+- MP3 files, royalty-free
+- 30-60s loops work best
+
+**Demo assets:**
+See `assets/demo/` for sample files you can use for testing.
+
+## 🧪 Testing
+
+### Smoke Test
+
+Run the automated smoke test:
+
+```bash
+make test
+```
+
+This will:
+1. Render a 5-10s video with demo assets
+2. Verify output quality
+3. Check FFmpeg pipeline
+
+### Manual Testing
+
+```bash
+# Start services
+docker compose up -d
+
+# Test worker
+curl http://localhost:8080/health
+
+# Manual render (if assets exist)
+curl -X POST http://localhost:8080/render \
+  -H "Content-Type: application/json" \
+  -d '{
+    "voice_path": "/data/assets/demo/voice.mp3",
+    "music_path": "/data/assets/demo/music.mp3",
+    "bg_path": "/data/assets/demo/bg.mp4",
+    "srt_path": "/data/assets/demo/subs.srt",
+    "out_path": "/data/output/test.mp4",
+    "target_sec": 10
+  }'
+```
+
+## 📊 Cost Estimates
+
+Per 60-second video:
+
+- **GPT-4o-mini**: ~€0.001 (600 tokens @ $0.150/1M)
+- **TTS-1**: ~€0.015 (400 chars @ $15/1M)
+- **Total**: <€0.02
+
+Monthly (1 video/day): **~€0.60**
+
+## 🔍 Troubleshooting
+
+### FFmpeg Errors
+
+```bash
+# Check FFmpeg in container
+docker compose exec worker ffmpeg -version
+
+# View worker logs
+docker compose logs worker
+```
+
+### n8n Execution Issues
+
+- Check credentials are configured
+- Verify environment variables are loaded
+- Review n8n execution logs
 
 ### Port Conflicts
 
-If ports 5678, 8080, or 8081 are in use, edit `docker-compose.yml` and change the port mappings.
+Edit `docker-compose.yml` to change ports:
+- n8n: 5678
+- worker: 8080
 
-### Low Memory
+### Upload Failures
 
-If you get out-of-memory errors:
-- Use smaller AI models (7B instead of 13B+)
-- Increase Docker memory limit
-- Use quantization (Q4/Q8) models
+YouTube/Twitter uploads fail gracefully:
+- Videos are saved to `/output`
+- Logs available in n8n execution history
 
-### GPU Support
+## 🚢 Production Deployment
 
-For NVIDIA GPU support, uncomment the GPU-related lines in `docker-compose.yml` and ensure you have nvidia-docker2 installed.
+### Security
 
-## Backup
+1. Set strong n8n password
+2. Use environment secrets
+3. Enable HTTPS (reverse proxy)
+4. Restrict ports with firewall
 
-Important data directories:
-- `./n8n_data` - n8n workflows and credentials
-- `./models` - Downloaded AI models
-- `./workflows` - Exported workflow backups
+### Monitoring
 
-## Security Considerations
+```bash
+# View logs
+docker compose logs -f n8n worker
 
-- Change default n8n credentials immediately
-- Use environment variables for sensitive data
-- Consider setting up reverse proxy with SSL
-- Firewall rules for production deployment
+# Check health
+curl http://localhost:8080/health
+```
 
-## Contributing
+### Scaling
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
+- Worker: stateless, can run multiple instances
+- n8n: single instance for workflow execution
+- Consider Redis for caching (optional)
 
-## License
+## 📈 Future Enhancements
+
+- Instagram + TikTok uploads
+- Multiple TTS voices per video
+- Dynamic background selection (keyword-based)
+- PII/NSFW detection with LLM
+- Multi-language support (FR/EN)
+- loudnorm EBU R128 audio normalization
+- Video analytics and A/B testing
+
+## 🧱 Tech Stack
+
+- **n8n**: Workflow automation
+- **FastAPI**: Worker service
+- **FFmpeg**: Video processing
+- **OpenAI**: LLM + TTS
+- **Docker**: Containerization
+- **Pydantic**: Data validation
+- **Pytest**: Testing
+
+## 📝 License
 
 MIT License
 
-## Resources
+## 🤝 Contributing
 
-- [n8n Documentation](https://docs.n8n.io)
-- [LocalAI Documentation](https://localai.io)
-- [n8n Forum](https://community.n8n.io)
-- [LocalAI GitHub](https://github.com/mudler/LocalAI)
+1. Fork the repo
+2. Create feature branch
+3. Make changes
+4. Run tests: `make test`
+5. Submit PR
 
-## Support
+## 📚 Resources
 
-For issues and questions:
-- n8n: [Community Forum](https://community.n8n.io)
-- LocalAI: [GitHub Issues](https://github.com/mudler/LocalAI/issues)
+- [n8n Docs](https://docs.n8n.io)
+- [FFmpeg Docs](https://ffmpeg.org/documentation.html)
+- [OpenAI API](https://platform.openai.com/docs)
+- [YouTube Data API](https://developers.google.com/youtube/v3)
+- [Twitter API](https://developer.twitter.com)
 
+## 🆘 Support
+
+- Issues: GitHub Issues
+- Discussions: GitHub Discussions
+- n8n: [community.n8n.io](https://community.n8n.io)
+
+---
+
+**Built with ❤️ for creators who want to automate without the overhead.**
