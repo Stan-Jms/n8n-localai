@@ -1,0 +1,497 @@
+{
+  "name": "Salesforce AI Testing with Screenshot Validation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300],
+      "notes": "Déclenche le test toutes les 6 heures - Ajustable selon vos besoins"
+    },
+    {
+      "parameters": {
+        "resource": "search",
+        "query": "SELECT Id, Name, Email, Phone, CreatedDate FROM Contact WHERE CreatedDate = TODAY LIMIT 10",
+        "returnAll": false,
+        "limit": 10
+      },
+      "id": "salesforce-query",
+      "name": "Query Salesforce Contacts",
+      "type": "n8n-nodes-base.salesforce",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "notes": "Récupère les contacts Salesforce créés aujourd'hui",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "salesforce-credentials",
+          "name": "Salesforce OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://{{ $json.instanceUrl }}/lightning/r/Contact/{{ $json.Id }}/view",
+        "options": {
+          "timeout": 30000,
+          "fullPage": true,
+          "waitUntil": "networkidle"
+        }
+      },
+      "id": "screenshot-node",
+      "name": "Capture Screenshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [680, 300],
+      "notes": "Capture d'écran de la page Salesforce - Nécessite un service de screenshot ou HTML to Image API"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "prepare-context",
+              "name": "test_context",
+              "value": "=Contact Salesforce à valider:\n- Nom: {{ $json.Name }}\n- Email: {{ $json.Email }}\n- Téléphone: {{ $json.Phone }}\n- Date de création: {{ $json.CreatedDate }}\n\nVérifie que:\n1. L'email est valide et au bon format\n2. Le téléphone est présent et au bon format\n3. Toutes les informations requises sont renseignées\n4. Pas de données suspectes ou incohérentes",
+              "type": "string"
+            },
+            {
+              "id": "contact-data",
+              "name": "contact_data",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "id": "prepare-ai-context",
+      "name": "Prepare AI Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [900, 300],
+      "notes": "Prépare le contexte pour l'analyse IA"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localai:8080/v1/chat/completions",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={{ {\n  \"model\": \"mistral-7b-instruct\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un assistant de validation de données Salesforce. Analyse les données et réponds UNIQUEMENT par 'VALIDE' si tout est correct, ou 'INVALIDE: raison' si des problèmes sont détectés. Sois précis et concis.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": $json.test_context\n    }\n  ],\n  \"temperature\": 0.3,\n  \"max_tokens\": 200\n} }}",
+        "options": {}
+      },
+      "id": "ai-validation",
+      "name": "AI Validation with LocalAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1120, 300],
+      "notes": "Envoie à LocalAI pour validation intelligente"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "extract-decision",
+              "name": "ai_decision",
+              "value": "={{ $json.choices[0].message.content }}",
+              "type": "string"
+            },
+            {
+              "id": "is-valid",
+              "name": "is_valid",
+              "value": "={{ $json.choices[0].message.content.toUpperCase().includes('VALIDE') && !$json.choices[0].message.content.toUpperCase().includes('INVALIDE') }}",
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "id": "extract-ai-response",
+      "name": "Extract AI Decision",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [1340, 300],
+      "notes": "Extrait la décision de l'IA"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.is_valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-valid",
+      "name": "Check If Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1560, 300],
+      "notes": "Branchement selon validation IA"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "success-log",
+              "name": "status",
+              "value": "SUCCESS",
+              "type": "string"
+            },
+            {
+              "id": "success-message",
+              "name": "message",
+              "value": "=Contact {{ $node['Query Salesforce Contacts'].json.Name }} validé avec succès par l'IA",
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "name": "timestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "log-success",
+      "name": "Log Success",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [1780, 200],
+      "notes": "Log en cas de validation réussie"
+    },
+    {
+      "parameters": {
+        "fromEmail": "notifications@votre-domaine.com",
+        "toEmail": "admin@votre-domaine.com",
+        "subject": "=🚨 Intervention requise - Contact Salesforce invalide",
+        "emailType": "html",
+        "message": "=<h2>Intervention humaine requise</h2>\n<p><strong>Contact Salesforce nécessitant votre attention:</strong></p>\n<ul>\n  <li><strong>Nom:</strong> {{ $node['Query Salesforce Contacts'].json.Name }}</li>\n  <li><strong>Email:</strong> {{ $node['Query Salesforce Contacts'].json.Email }}</li>\n  <li><strong>Téléphone:</strong> {{ $node['Query Salesforce Contacts'].json.Phone }}</li>\n  <li><strong>ID Salesforce:</strong> {{ $node['Query Salesforce Contacts'].json.Id }}</li>\n</ul>\n<p><strong>Analyse de l'IA:</strong></p>\n<p style='background: #fff3cd; padding: 10px; border-left: 4px solid #ffc107;'>{{ $json.ai_decision }}</p>\n<p><a href='https://login.salesforce.com/{{ $node['Query Salesforce Contacts'].json.Id }}' style='background: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;'>Voir dans Salesforce</a></p>",
+        "options": {}
+      },
+      "id": "send-alert-email",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1780, 400],
+      "notes": "Envoie une alerte email si intervention nécessaire",
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "alert-status",
+              "name": "status",
+              "value": "NEEDS_REVIEW",
+              "type": "string"
+            },
+            {
+              "id": "alert-message",
+              "name": "message",
+              "value": "=Contact {{ $node['Query Salesforce Contacts'].json.Name }} nécessite une intervention humaine",
+              "type": "string"
+            },
+            {
+              "id": "alert-reason",
+              "name": "ai_reason",
+              "value": "={{ $node['Extract AI Decision'].json.ai_decision }}",
+              "type": "string"
+            },
+            {
+              "id": "alert-timestamp",
+              "name": "timestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "log-alert",
+      "name": "Log Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [2000, 400],
+      "notes": "Log de l'alerte pour intervention humaine"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll"
+      },
+      "id": "merge-results",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [2220, 300],
+      "notes": "Regroupe les résultats"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "validation_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "contact_id",
+              "fieldValue": "={{ $node['Query Salesforce Contacts'].json.Id }}"
+            },
+            {
+              "fieldId": "contact_name",
+              "fieldValue": "={{ $node['Query Salesforce Contacts'].json.Name }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "ai_decision",
+              "fieldValue": "={{ $node['Extract AI Decision'].json.ai_decision }}"
+            },
+            {
+              "fieldId": "timestamp",
+              "fieldValue": "={{ $json.timestamp }}"
+            }
+          ]
+        }
+      },
+      "id": "save-to-database",
+      "name": "Save Validation Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2440, 300],
+      "notes": "Sauvegarde le résultat dans une base de données (optionnel)",
+      "disabled": true,
+      "credentials": {
+        "postgres": {
+          "id": "postgres-credentials",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "salesforce-validation-manual",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "manual-webhook",
+      "name": "Manual Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [240, 500],
+      "webhookId": "salesforce-manual-test",
+      "notes": "Alternative: Déclencher manuellement via webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"success\": true,\n  \"message\": \"Test Salesforce terminé\",\n  \"status\": $json.status,\n  \"details\": $json\n} }}"
+      },
+      "id": "webhook-response",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2660, 300],
+      "notes": "Réponse finale du workflow"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Salesforce Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Salesforce Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Salesforce Contacts": {
+      "main": [
+        [
+          {
+            "node": "Capture Screenshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Screenshot": {
+      "main": [
+        [
+          {
+            "node": "Prepare AI Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare AI Context": {
+      "main": [
+        [
+          {
+            "node": "AI Validation with LocalAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Validation with LocalAI": {
+      "main": [
+        [
+          {
+            "node": "Extract AI Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract AI Decision": {
+      "main": [
+        [
+          {
+            "node": "Check If Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If Valid": {
+      "main": [
+        [
+          {
+            "node": "Log Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Success": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Log Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Alert": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Save Validation Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Validation Log": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2025-01-13T00:00:00.000Z",
+      "updatedAt": "2025-01-13T00:00:00.000Z",
+      "id": "salesforce",
+      "name": "Salesforce"
+    },
+    {
+      "createdAt": "2025-01-13T00:00:00.000Z",
+      "updatedAt": "2025-01-13T00:00:00.000Z",
+      "id": "ai-validation",
+      "name": "AI Validation"
+    }
+  ],
+  "triggerCount": 0,
+  "updatedAt": "2025-01-13T00:00:00.000Z",
+  "versionId": "1"
+}

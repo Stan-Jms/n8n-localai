@@ -61,6 +61,43 @@ This project provides a self-hosted solution for:
 - Models are stored in `./models`
 - API follows OpenAI-compatible format
 
+## Pre-built Workflows
+
+This project includes ready-to-use workflows that you can import into n8n:
+
+### 🚀 Salesforce AI Testing Workflow
+
+**File**: `workflows/salesforce-ai-testing-workflow.json`
+
+Automated Salesforce data validation with AI-powered quality control:
+
+- ✅ Automatically queries Salesforce (Contacts, Leads, Opportunities, etc.)
+- ✅ Validates data using LocalAI intelligence
+- ✅ Detects anomalies and data quality issues
+- ✅ Sends email alerts when human intervention is needed
+- ✅ Optional screenshot capture for visual validation
+- ✅ Scheduled or manual execution
+
+**Quick Start:**
+1. Import `workflows/salesforce-ai-testing-workflow.json` into n8n
+2. Configure Salesforce OAuth2 credentials
+3. Set up SMTP for email notifications
+4. Activate the workflow
+
+**Full Documentation**: See `workflows/SALESFORCE-AI-TESTING-README.md` for detailed setup instructions, configuration options, and troubleshooting.
+
+**Configuration**: Customize the workflow using `workflows/salesforce-config-example.json` as a reference.
+
+### 📘 Example LocalAI Chat Workflow
+
+**File**: `workflows/example-localai-workflow.json`
+
+Basic example showing how to integrate LocalAI with n8n:
+
+- Receives webhook requests
+- Calls LocalAI for chat completions
+- Returns AI responses
+
 ## Usage Examples
 
 ### Basic Workflow

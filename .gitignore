@@ -8,6 +8,7 @@ models/
 # Workflows (except examples)
 workflows/*
 !workflows/*.json
+!workflows/*.md
 !workflows/.gitkeep
 
 # Logs

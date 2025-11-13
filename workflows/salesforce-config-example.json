@@ -1,0 +1,245 @@
+{
+  "workflow_config": {
+    "name": "Salesforce AI Testing Configuration",
+    "description": "Fichier de configuration pour personnaliser le workflow de test Salesforce",
+    "version": "1.0.0"
+  },
+  "salesforce": {
+    "environment": "production",
+    "description": "Configuration Salesforce - Changez 'production' en 'sandbox' pour tester",
+    "queries": {
+      "contacts_today": {
+        "enabled": true,
+        "soql": "SELECT Id, Name, Email, Phone, CreatedDate FROM Contact WHERE CreatedDate = TODAY LIMIT 10",
+        "description": "Contacts créés aujourd'hui"
+      },
+      "opportunities_open": {
+        "enabled": false,
+        "soql": "SELECT Id, Name, Amount, StageName, CloseDate, AccountId FROM Opportunity WHERE IsClosed = false AND CreatedDate = THIS_WEEK LIMIT 10",
+        "description": "Opportunités ouvertes de la semaine"
+      },
+      "leads_uncontacted": {
+        "enabled": false,
+        "soql": "SELECT Id, Name, Email, Status, Company, Phone FROM Lead WHERE Status = 'Open - Not Contacted' LIMIT 10",
+        "description": "Leads non contactés"
+      },
+      "accounts_modified": {
+        "enabled": false,
+        "soql": "SELECT Id, Name, BillingCountry, BillingCity, Industry, AnnualRevenue FROM Account WHERE LastModifiedDate = TODAY LIMIT 10",
+        "description": "Comptes modifiés aujourd'hui"
+      }
+    },
+    "limits": {
+      "max_records_per_execution": 10,
+      "description": "Nombre maximum d'enregistrements à traiter par exécution"
+    }
+  },
+  "ai_validation": {
+    "model": "mistral-7b-instruct",
+    "description": "Modèle LocalAI à utiliser - alternatives: llama2, orca, etc.",
+    "parameters": {
+      "temperature": 0.3,
+      "description_temperature": "0.0 = très déterministe, 1.0 = très créatif. 0.3 recommandé pour validation",
+      "max_tokens": 200,
+      "description_max_tokens": "Nombre maximum de tokens dans la réponse IA"
+    },
+    "validation_rules": {
+      "contact": {
+        "rules": [
+          "L'email est valide et au bon format (présence de @ et domaine)",
+          "Le téléphone est présent et au format valide",
+          "Le nom est renseigné et ne contient pas de caractères suspects",
+          "Aucun champ requis n'est vide",
+          "Pas de données manifestement incohérentes ou suspectes"
+        ],
+        "severity": "high"
+      },
+      "opportunity": {
+        "rules": [
+          "Le montant est supérieur à 0 et cohérent avec le stage",
+          "La date de clôture est dans le futur et réaliste (< 2 ans)",
+          "Un compte parent (AccountId) est associé",
+          "Le stage est cohérent avec la date de création",
+          "Pas de stage 'Closed Won' avec montant nul"
+        ],
+        "severity": "medium"
+      },
+      "lead": {
+        "rules": [
+          "L'email professionnel est valide",
+          "Le nom de société est renseigné",
+          "Le téléphone est au format international si présent",
+          "Le statut est cohérent avec les actions effectuées",
+          "Pas de spam évident (patterns suspects)"
+        ],
+        "severity": "high"
+      }
+    },
+    "system_prompt": "Tu es un assistant de validation de données Salesforce. Analyse les données et réponds UNIQUEMENT par 'VALIDE' si tout est correct, ou 'INVALIDE: raison précise' si des problèmes sont détectés. Sois précis et concis dans tes explications.",
+    "response_format": {
+      "valid": "VALIDE",
+      "invalid": "INVALIDE: {raison détaillée du problème}"
+    }
+  },
+  "schedule": {
+    "enabled": true,
+    "description": "Configuration du déclenchement automatique",
+    "frequency": {
+      "type": "hours",
+      "value": 6,
+      "description": "Exécution toutes les 6 heures - Autres options: hours, days, weeks"
+    },
+    "alternative_schedules": {
+      "hourly": {
+        "type": "hours",
+        "value": 1
+      },
+      "every_4_hours": {
+        "type": "hours",
+        "value": 4
+      },
+      "daily_at_9am": {
+        "type": "cron",
+        "value": "0 9 * * *"
+      },
+      "weekdays_at_8am": {
+        "type": "cron",
+        "value": "0 8 * * 1-5"
+      }
+    }
+  },
+  "notifications": {
+    "email": {
+      "enabled": true,
+      "smtp": {
+        "host": "smtp.gmail.com",
+        "port": 587,
+        "secure": "TLS",
+        "description": "Configuration SMTP - À personnaliser avec vos credentials"
+      },
+      "from": "notifications@votre-domaine.com",
+      "to": [
+        "admin@votre-domaine.com",
+        "salesforce-team@votre-domaine.com"
+      ],
+      "on_invalid_only": true,
+      "description": "Envoyer email uniquement en cas de problème détecté",
+      "template": {
+        "subject": "🚨 Intervention requise - {object_type} Salesforce invalide",
+        "include_screenshot": false,
+        "include_ai_reasoning": true
+      }
+    },
+    "slack": {
+      "enabled": false,
+      "webhook_url": "https://hooks.slack.com/services/YOUR/WEBHOOK/URL",
+      "channel": "#salesforce-alerts",
+      "description": "Notifications Slack (optionnel)"
+    },
+    "webhook": {
+      "enabled": false,
+      "url": "https://your-system.com/api/salesforce-validation",
+      "method": "POST",
+      "description": "Webhook personnalisé pour intégration (optionnel)"
+    }
+  },
+  "screenshot": {
+    "enabled": false,
+    "description": "Capture d'écran des pages Salesforce - Nécessite un service externe",
+    "service": "none",
+    "options": {
+      "screenshotapi": {
+        "url": "https://shot.screenshotapi.net/screenshot",
+        "token": "VOTRE_TOKEN_ICI",
+        "wait_for_event": "load",
+        "full_page": true
+      },
+      "apiflash": {
+        "url": "https://api.apiflash.com/v1/urltoimage",
+        "access_key": "VOTRE_CLE_ICI",
+        "wait_until": "page_loaded"
+      },
+      "self_hosted_puppeteer": {
+        "url": "http://puppeteer:3000/screenshot",
+        "description": "Service Puppeteer self-hosted"
+      }
+    }
+  },
+  "logging": {
+    "database": {
+      "enabled": false,
+      "type": "postgresql",
+      "description": "Sauvegarder les résultats dans une base de données",
+      "table_name": "validation_logs",
+      "retention_days": 30
+    },
+    "file": {
+      "enabled": false,
+      "path": "./logs/salesforce-validations.log",
+      "format": "json"
+    }
+  },
+  "advanced": {
+    "retry_on_failure": {
+      "enabled": true,
+      "max_retries": 3,
+      "delay_seconds": 60
+    },
+    "error_handling": {
+      "continue_on_error": true,
+      "description": "Continuer le workflow même si un enregistrement échoue"
+    },
+    "performance": {
+      "batch_size": 10,
+      "concurrent_executions": false,
+      "description": "Traiter les enregistrements par lots de 10"
+    },
+    "ai_vision": {
+      "enabled": false,
+      "model": "llava",
+      "description": "Utiliser un modèle vision pour analyser les captures d'écran"
+    }
+  },
+  "examples": {
+    "use_cases": [
+      {
+        "name": "Validation quotidienne des nouveaux contacts",
+        "soql": "SELECT Id, Name, Email, Phone FROM Contact WHERE CreatedDate = TODAY",
+        "schedule": "daily_at_9am",
+        "notification": "email"
+      },
+      {
+        "name": "Audit hebdomadaire des opportunités",
+        "soql": "SELECT Id, Name, Amount, StageName FROM Opportunity WHERE LastModifiedDate = THIS_WEEK",
+        "schedule": "weekdays_at_8am",
+        "notification": "slack"
+      },
+      {
+        "name": "Contrôle qualité leads entrants",
+        "soql": "SELECT * FROM Lead WHERE Status = 'Open - Not Contacted' AND CreatedDate = TODAY",
+        "schedule": "every_4_hours",
+        "notification": "email"
+      }
+    ]
+  },
+  "troubleshooting": {
+    "common_issues": [
+      {
+        "issue": "Salesforce OAuth failed",
+        "solution": "Vérifier que le Connected App est bien configuré avec la bonne Callback URL"
+      },
+      {
+        "issue": "LocalAI timeout",
+        "solution": "Augmenter le timeout ou utiliser un modèle plus petit/rapide"
+      },
+      {
+        "issue": "SOQL limit exceeded",
+        "solution": "Réduire le LIMIT dans la requête ou augmenter les quotas Salesforce"
+      },
+      {
+        "issue": "Email not sent",
+        "solution": "Vérifier les credentials SMTP et que is_valid = false"
+      }
+    ]
+  }
+}
